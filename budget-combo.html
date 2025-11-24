@@ -1,0 +1,276 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8" />
+  <title>チェーン店おまかせ予算セット</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      margin: 0;
+      padding: 16px;
+      background: #f5f5f5;
+    }
+    h1 {
+      font-size: 20px;
+      margin-bottom: 8px;
+    }
+    .card {
+      background: #fff;
+      border-radius: 8px;
+      padding: 16px;
+      box-shadow: 0 2px 6px rgba(0,0,0,0.08);
+      max-width: 600px;
+      margin: 0 auto 16px;
+    }
+    label {
+      font-size: 14px;
+      display: block;
+      margin-bottom: 4px;
+    }
+    select, input[type="number"] {
+      padding: 8px;
+      font-size: 14px;
+    }
+    button {
+      padding: 8px 16px;
+      font-size: 14px;
+      border-radius: 999px;
+      border: none;
+      cursor: pointer;
+      margin-left: 8px;
+    }
+    button:hover {
+      opacity: 0.9;
+    }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: flex-end;
+      margin-bottom: 8px;
+    }
+    .controls > div {
+      min-width: 140px;
+    }
+    .result-items {
+      font-size: 14px;
+      margin: 8px 0;
+      padding-left: 18px;
+    }
+    .result-items li {
+      margin-bottom: 2px;
+    }
+    .total-line {
+      font-size: 14px;
+      margin-bottom: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="card">
+    <h1>チェーン店おまかせ予算セット</h1>
+    <p style="font-size:13px; margin-top:4px;">
+      店と予算（100円単位）を選ぶと、<br>
+      その範囲で買えるセットをランダムに1つだけ表示します。
+    </p>
+
+    <div class="controls">
+      <div>
+        <label for="storeSelect">店</label>
+        <select id="storeSelect"></select>
+      </div>
+
+      <div>
+        <label for="budgetSelect">予算（円）</label>
+        <select id="budgetSelect"></select>
+      </div>
+
+      <div>
+        <label for="maxItems">1セットの最大点数</label>
+        <input type="number" id="maxItems" value="6" min="1" />
+      </div>
+
+      <div>
+        <button id="calcButton">おまかせセットを計算</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2 style="font-size:16px; margin-top:0;">結果</h2>
+    <div id="resultArea" style="font-size:14px;">
+      まだ計算していません。
+    </div>
+  </div>
+
+  <script>
+    // ===== 店ごとのメニュー（画面からは見えない・編集不可） =====
+    const storeMenus = {
+      "マクドナルド": [
+        { name: "ビッグマック", price: 450 },
+        { name: "てりやきマックバーガー", price: 400 },
+        { name: "ダブルチーズバーガー", price: 420 },
+        { name: "チキンマックナゲット(5ピース)", price: 300 },
+        { name: "マックフライポテト(M)", price: 330 },
+        { name: "マックフライポテト(L)", price: 380 },
+        { name: "コカコーラ(M)", price: 240 },
+        { name: "コカコーラ(L)", price: 280 },
+        { name: "プレミアムローストコーヒー(M)", price: 180 },
+        { name: "ソフトツイスト", price: 150 },
+        { name: "アップルパイ", price: 150 }
+      ],
+      "すき家": [
+        { name: "牛丼(並)", price: 400 },
+        { name: "牛丼(大盛)", price: 550 },
+        { name: "とん汁おしんこセット", price: 260 },
+        { name: "たまご", price: 80 },
+        { name: "おしんこ", price: 100 },
+        { name: "みそ汁", price: 80 },
+        { name: "サラダ", price: 120 }
+      ],
+      "吉野家": [
+        { name: "牛丼(並)", price: 468 },
+        { name: "牛丼(大盛)", price: 637 },
+        { name: "サラダセット", price: 180 },
+        { name: "みそ汁", price: 82 },
+        { name: "玉子", price: 82 },
+        { name: "キムチ", price: 152 }
+      ]
+    };
+
+    const storeSelect = document.getElementById("storeSelect");
+    const budgetSelect = document.getElementById("budgetSelect");
+    const maxItemsInput = document.getElementById("maxItems");
+    const resultArea = document.getElementById("resultArea");
+
+    // 店の選択肢をセット
+    function initStores() {
+      Object.keys(storeMenus).forEach(storeName => {
+        const opt = document.createElement("option");
+        opt.value = storeName;
+        opt.textContent = storeName;
+        storeSelect.appendChild(opt);
+      });
+    }
+
+    // 予算（100円単位）の選択肢をセット
+    function initBudgetOptions() {
+      const min = 300;   // 最低予算
+      const max = 2000;  // 最大予算
+      for (let v = min; v <= max; v += 100) {
+        const opt = document.createElement("option");
+        opt.value = String(v);
+        opt.textContent = v + "円";
+        budgetSelect.appendChild(opt);
+      }
+      budgetSelect.value = "1000";
+    }
+
+    initStores();
+    initBudgetOptions();
+
+    // ===== 予算-100〜予算の範囲で複数パターン列挙 =====
+    function findCombinationsInRange(menu, budget, maxItems, rangeWidth = 100) {
+      const minSum = budget - rangeWidth;
+      const maxSum = budget; // 予算は絶対超えない
+
+      const results = [];
+
+      function dfs(startIndex, currentCombo, currentSum) {
+        if (currentSum > maxSum) {
+          return;
+        }
+
+        if (currentSum >= minSum && currentSum <= maxSum && currentCombo.length > 0) {
+          results.push({
+            items: currentCombo.slice(),
+            sum: currentSum
+          });
+          // 続けて探索すると、同じもの＋αも入ってくるが、
+          // 種類を増やしたいのでそのまま続行
+        }
+
+        if (currentCombo.length >= maxItems) {
+          return;
+        }
+
+        for (let i = startIndex; i < menu.length; i++) {
+          const item = menu[i];
+          const newSum = currentSum + item.price;
+          if (newSum > maxSum) continue;
+
+          currentCombo.push(item);
+          dfs(i, currentCombo, newSum); // 同じ商品を複数個OK
+          currentCombo.pop();
+        }
+      }
+
+      dfs(0, [], 0);
+
+      // できるだけ予算に近い順（合計金額が高い順）に並べておく
+      results.sort((a, b) => b.sum - a.sum);
+      return results;
+    }
+
+    // ===== 結果描画：候補の中からランダムに1つだけ表示 =====
+    function renderRandomResult(storeName, budget, maxItems) {
+      const menu = storeMenus[storeName];
+      if (!menu || menu.length === 0) {
+        resultArea.innerHTML = "この店のメニュー情報がありません。";
+        return;
+      }
+
+      const candidates = findCombinationsInRange(menu, budget, maxItems, 100);
+
+      if (candidates.length === 0) {
+        resultArea.innerHTML =
+          `この条件では、${budget - 100}円〜${budget}円の範囲に収まるセットが見つかりませんでした。`;
+        return;
+      }
+
+      // 予算に近いものほど上にあるので、上位10件くらいからランダムに取る
+      const topN = Math.min(10, candidates.length);
+      const index = Math.floor(Math.random() * topN);
+      const chosen = candidates[index];
+
+      const sum = chosen.sum;
+      const waste = budget - sum;
+
+      // 同じ商品の個数をまとめる
+      const counts = {};
+      chosen.items.forEach(item => {
+        counts[item.name] = (counts[item.name] || 0) + 1;
+      });
+
+      let itemsHtml = "";
+      for (const [name, count] of Object.entries(counts)) {
+        itemsHtml += `<li>${name} × ${count}</li>`;
+      }
+
+      resultArea.innerHTML = `
+        <div class="total-line">
+          合計 <strong>${sum}円</strong>（余り <strong>${waste}円</strong>）
+        </div>
+        <ul class="result-items">
+          ${itemsHtml}
+        </ul>
+      `;
+    }
+
+    // ボタンクリック：押すたびに別パターンになりうる
+    document.getElementById("calcButton").addEventListener("click", () => {
+      const storeName = storeSelect.value;
+      const budget = parseInt(budgetSelect.value, 10);
+      const maxItems = parseInt(maxItemsInput.value, 10);
+
+      if (isNaN(maxItems) || maxItems <= 0) {
+        alert("1セットの最大点数を正しく入力してください。");
+        return;
+      }
+
+      renderRandomResult(storeName, budget, maxItems);
+    });
+  </script>
+</body>
+</html>
